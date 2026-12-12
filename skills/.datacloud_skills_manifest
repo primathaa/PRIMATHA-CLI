@@ -1,0 +1,161 @@
+{
+  "bundleChecksum": "6ea83f4a319d2759612a1717cc2cd0678214096621438c9a061943fc3b638349",
+  "skills": {
+    "accidental-data-loss-prevention": {
+      "status": "installed",
+      "checksum": "b8f858f8143114ed9189b29ea8af1672378d66db3b8c92c5ec1b23712141ef1b"
+    },
+    "bigquery-ai-ml": {
+      "status": "installed",
+      "checksum": "5dc5e71103d08a605d9425c5001cddaac85e57867b6c3042bd97ce63b02d98c0"
+    },
+    "bigquery-bigframes": {
+      "status": "installed",
+      "checksum": "eb9ab103af4a24f6549d1b91819b8acac9b63d68d3ba9bfab5a35166c90e101f"
+    },
+    "bigquery-data-transfer-service": {
+      "status": "installed",
+      "checksum": "d2b0bdd977e8dc50c06c82deb80b742eacb8eadd5a0c27a34cfacd94fc1d1723"
+    },
+    "bigquery-graph-author": {
+      "status": "installed",
+      "checksum": "42934637a0ab88a3e78e2993c1ed39a270d17aba8b31eda39b49ca1583fc1001"
+    },
+    "bigquery-graph-query": {
+      "status": "installed",
+      "checksum": "15df198e82e45a6e84f3be3fb77a1f9837fdb9d2fe5dc8d2df15cc1b45fe922c"
+    },
+    "bigquery-observability": {
+      "status": "installed",
+      "checksum": "5e72819b2361e1fa108eb45745e0b982d895171997a01878adcd6be83919153c"
+    },
+    "bigquery-optimization": {
+      "status": "installed",
+      "checksum": "949c6f0b6b96da05e8b43ea2bde39f9e794f69018b7bdbdeb03630b175a1c1a3"
+    },
+    "bigquery-troubleshooting": {
+      "status": "installed",
+      "checksum": "e2215afdc9f196a45a4fc645232d47531945f21bb4ebcb3063038352f0d6e950"
+    },
+    "bigtable-basics": {
+      "status": "installed",
+      "checksum": "4ae09aee0203322bca85fc0d2e7f234411deffe785855328e6493f6c57bac0fa"
+    },
+    "building-data-apps": {
+      "status": "installed",
+      "checksum": "84fe4db0d4100f6644d4041c293c4fbcbf9a49d2a79743626c721d3634e9f46f"
+    },
+    "cloud-databases-onboarding": {
+      "status": "installed",
+      "checksum": "2aee4bc1becb96aca1d593e67c7db0e8f689e2589778d02bbc8fd4989874c5d7"
+    },
+    "data-autocleaning": {
+      "status": "installed",
+      "checksum": "14a97cd0a785e9ff334c385c4dc8f83599e9a6420200547d78fd5de6f84983a5"
+    },
+    "dataform-bigquery": {
+      "status": "installed",
+      "checksum": "0607ee46dd7a829f5992025fbe901e3c93ffe15bd7e03cf810709797aacf1afc"
+    },
+    "dbt-bigquery": {
+      "status": "installed",
+      "checksum": "e039343806b388837b713d091713ebf3b164fbe32ca28b1edab99a898fe08ce8"
+    },
+    "discovering-gcp-data-assets": {
+      "status": "installed",
+      "checksum": "553a6cd984882b1a63782885c54c0120f40de214c11fdbf46ec05e6acbf88840"
+    },
+    "enforcing-resource-attribution": {
+      "status": "installed",
+      "checksum": "7b4fe757657fcb9c3850e87603f86e12b6d263091bb574aa86e3500efba6ea98"
+    },
+    "federate-lakehouse-catalog": {
+      "status": "installed",
+      "checksum": "c1e071ca3d8c9eaa42ae814f2d4ae2e5e12f3e0f289367c74ced4d87ccf157d3"
+    },
+    "gcp-composer-troubleshooting": {
+      "status": "installed",
+      "checksum": "9128f016ece2b9dbde8a62af809685b152048694be672c93152ffc34e81dbe49"
+    },
+    "gcp-data-pipelines": {
+      "status": "installed",
+      "checksum": "549452fde757e9014f4bfc2c5d325e864897df9d7f5d4a40edf1e5bdd45a084a"
+    },
+    "gcp-dataflow": {
+      "status": "installed",
+      "checksum": "21a84c800d4c8fa82eef85e3037ce9490aa2835439c2b6e63adad4816298cd00"
+    },
+    "gcp-managed-airflow-dag-authoring": {
+      "status": "installed",
+      "checksum": "42c5b4daf03d4ecc6f71f4e7108e279aba97c8c3b425ac06f2da21a246c602ad"
+    },
+    "gcp-managed-airflow-migrations": {
+      "status": "installed",
+      "checksum": "8e49cf40174f6a3903fa14398d0dd249d7de0aeef7f2cc9e35e7254f9e7cc1bd"
+    },
+    "gcp-managed-airflow-recommendations": {
+      "status": "installed",
+      "checksum": "e4b7c66d5c77573a7b0f6525a85f6dc78efd1358ade0e08992d8c9ec70ebefb1"
+    },
+    "gcp-managed-spark-upgrades": {
+      "status": "installed",
+      "checksum": "a1f25088f2cba6c9ba9fd36538c65b31174ed926c0834853a7c883106a1fb37b"
+    },
+    "gcp-pipeline-orchestration": {
+      "status": "installed",
+      "checksum": "3bd543cb3876b8ef4c1d42428c4909daf443310024503617215c27105c63e35c"
+    },
+    "gcp-pipeline-resource-provisioning": {
+      "status": "installed",
+      "checksum": "c7d31d4e4f5da4d7f3c79c717e8213a402085f5a9e6ecc2cebf6821cb8e02400"
+    },
+    "gcp-spark": {
+      "status": "installed",
+      "checksum": "585922e7a441df47c2b9f5e720a51c1d18503e2632c533f708d8b9f221e0e93c"
+    },
+    "gcp-spark-observability": {
+      "status": "installed",
+      "checksum": "94ba3522c8ac6d08de3c5fa38f1b278bd83f55aa7942e4be766cee11deffd774"
+    },
+    "gcp-spark-troubleshooting": {
+      "status": "installed",
+      "checksum": "3c0673e8de9bea86d5983ac8d1c927c563672c0fb626aafc3e9926c9d8e977c2"
+    },
+    "gcs-security-assessment": {
+      "status": "installed",
+      "checksum": "4be4be8841dd50c9f614bdfd610417f41b835c9f57fcf3fbd4b0020c4edafb2a"
+    },
+    "google-cloud-storage-basics": {
+      "status": "installed",
+      "checksum": "5ed6e1aecf533156b174f7ec94bc223e793b7fc328a9dc1db6e668937a2aaddb"
+    },
+    "google-cloud-storage-bucket-architect": {
+      "status": "installed",
+      "checksum": "5973df0b88cf3f8fdca98891ed481b483e9ac57b388dbe1df823714ea3c2366d"
+    },
+    "google-cloud-storage-fuse": {
+      "status": "installed",
+      "checksum": "5e241a6a5129a4d0fad46c85b7537a831e3546f13fdcd5db028b58e5341df9b6"
+    },
+    "managing-python-dependencies": {
+      "status": "installed",
+      "checksum": "8648bb5e84d2f67b61d133c825bdf42d1b902a4c064cb67990d1d7b50bf8802f"
+    },
+    "ml-best-practices": {
+      "status": "installed",
+      "checksum": "d3f2134aed8ce5865776363a5e0d704de0166970bca121ace8bdfaa28c8cf213"
+    },
+    "notebook-guidance": {
+      "status": "installed",
+      "checksum": "861ac439d1da1bb3e3a85c0b03787b678644d037c5709155d336d576ecee8cff"
+    },
+    "schema-mapping": {
+      "status": "installed",
+      "checksum": "6d88692d15e8e58e88a07e3e9e00565d79c2bfac754b8f527680d17d990b47ee"
+    },
+    "skill-repair": {
+      "status": "installed",
+      "checksum": "276efcab0cdeb25cb412644bcf0fd5fb827f4873b44a6ba24f4e49e035d25c3e"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+/target
+/npm/native
+/node_modules
+.DS_Store
+*.tmp
+*.log
+*.corrupt
+__pycache__/
+*.pyc

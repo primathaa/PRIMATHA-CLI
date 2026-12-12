@@ -1,0 +1,49 @@
+{
+  "name": "prmth",
+  "version": "0.1.0",
+  "description": "Primatha — minimalist agentic coding CLI with dark TUI, multi-provider streaming, skills, and builtin supermemory",
+  "license": "MIT",
+  "bin": {
+    "prmth": "npm/bin/prmth.js",
+    "primatha": "npm/bin/prmth.js"
+  },
+  "files": [
+    "npm/bin/prmth.js",
+    "npm/install.js",
+    "skills/",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node npm/install.js"
+  },
+  "keywords": [
+    "cli",
+    "tui",
+    "ai",
+    "agent",
+    "coding-assistant",
+    "rust",
+    "primatha",
+    "prmth"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/primathaa/prmth.git"
+  },
+  "homepage": "https://github.com/primathaa/prmth#readme",
+  "bugs": {
+    "url": "https://github.com/primathaa/prmth/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ]
+}

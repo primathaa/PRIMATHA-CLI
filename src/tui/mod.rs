@@ -1,0 +1,261 @@
+pub mod app;
+pub mod events;
+pub mod theme;
+pub mod ui;
+
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Result;
+use crossterm::event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, EventStream};
+use crossterm::execute;
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
+use futures::StreamExt;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+
+use crate::cli::args::Args;
+use crate::config::Paths;
+use crate::tui::app::App;
+
+/// Launch the full-screen interactive TUI and restore the terminal cleanly on exit or panic.
+pub async fn run(paths: Paths, workdir: PathBuf, args: &Args) -> Result<()> {
+    let mut app = App::new(paths, workdir, args)?;
+    let mouse = app.config.ui.mouse;
+
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+    if mouse {
+        execute!(stdout, EnableMouseCapture)?;
+    }
+
+    // Ensure raw mode is restored even on panic.
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableBracketedPaste, DisableMouseCapture);
+        prev_hook(info);
+    }));
+
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.clear()?;
+
+    let res = run_loop(&mut terminal, &mut app).await;
+
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableBracketedPaste, DisableMouseCapture)?;
+    terminal.show_cursor()?;
+
+    res
+}
+
+async fn run_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: &mut App) -> Result<()> {
+    let mut reader = EventStream::new();
+    let mut ticker = tokio::time::interval(Duration::from_millis(80));
+
+    loop {
+        app.poll_async_events();
+        terminal.draw(|f| ui::layout::draw(f, app))?;
+
+        if app.should_quit {
+            break;
+        }
+
+        tokio::select! {
+            _ = ticker.tick() => {
+                app.tick = app.tick.wrapping_add(1);
+            }
+            maybe_ev = reader.next() => {
+                match maybe_ev {
+                    Some(Ok(ev)) => events::handle_event(app, ev),
+                    Some(Err(_)) | None => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::backend::TestBackend;
+
+    use crate::tui::app::Overlay;
+    use crate::tui::ui::palette::PaletteAction;
+
+    fn test_app() -> (App, PathBuf) {
+        let root = std::env::temp_dir().join(format!("primatha_tui_{}", crate::util::short_id()));
+        let paths = Paths { root: root.clone() };
+        let args = Args::parse_from(["primatha"]);
+        let app = App::new(paths, root.clone(), &args).unwrap();
+        (app, root)
+    }
+
+    #[test]
+    fn renders_main_palette_settings_and_thinking_without_panic() {
+        let (mut app, root) = test_app();
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        // 1. Main welcome screen with 30/70 split & 200k token display
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let screen: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("primatha"));
+        assert!(screen.contains("thinking:medium"));
+        assert!(screen.contains("memory:ON"));
+        assert!(screen.contains("200k"));
+        assert!(screen.contains("30%"));
+        assert!(screen.contains("70%"));
+        assert!(screen.contains("Dibuat"));
+        assert!(screen.contains("Diperbarui"));
+
+        // Resize split live with Alt+] → 35% / 65%
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::ALT)));
+        assert_eq!(app.sidebar_percent, 35);
+
+        // Focus left sidebar (Ctrl-B), create new session (n), rename (r), and switch
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL)));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE)));
+        assert_eq!(app.sidebar_sessions.len(), 2);
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)));
+        // Clear default title & set a custom name
+        for _ in 0..20 {
+            events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)));
+        }
+        events::handle_event(&mut app, Event::Paste("Sprint Rust".into()));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+        assert_eq!(app.session.meta.title, "Sprint Rust");
+        // Return focus to chat
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+
+        // 2. Open Ctrl-P palette and fuzzy filter
+        events::handle_event(
+            &mut app,
+            Event::Key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL)),
+        );
+        assert!(matches!(app.overlay, Overlay::Palette(_)));
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+
+        // 3. Open Settings (all 4 tabs)
+        app.execute_palette_action(PaletteAction::OpenSettings);
+        assert!(matches!(app.overlay, Overlay::Settings(_)));
+        for _ in 0..4 {
+            terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+            events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)));
+        }
+
+        // 4. Close overlay & render User + AI chat with distinct backgrounds + Thinking ON by default
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(matches!(app.overlay, Overlay::None));
+        app.transcript.push(crate::tui::app::TranscriptItem::User {
+            text: "Halo Primatha".into(),
+            skills: vec![],
+        });
+        app.transcript.push(crate::tui::app::TranscriptItem::Assistant {
+            text: "Halo! Ada yang bisa dibantu?".into(),
+            thinking: Some("Menyapa balik user dengan ramah".into()),
+        });
+        app.streaming = true;
+        app.stream_thinking = "Step 1: inspect src/main.rs".into();
+        app.stream_text = "Here is the fix.".into();
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let screen: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Thinking"));
+        assert!(screen.contains("Here is the fix."));
+        // Verify distinct FULL-WIDTH User vs AI background colors across the right chat pane
+        let user_bg_cells = buf.content.iter().filter(|c| c.bg == app.theme.user_bg).count();
+        let ai_bg_cells = buf.content.iter().filter(|c| c.bg == app.theme.ai_bg).count();
+        // Right pane is ~65% of 120 cols = ~76 inner cols; 2+ rows should easily fill >120 cells each!
+        assert!(user_bg_cells > 120, "expected full-width user_bg, got only {user_bg_cells} cells");
+        assert!(ai_bg_cells > 120, "expected full-width ai_bg, got only {ai_bg_cells} cells");
+        assert_ne!(app.theme.user_bg, app.theme.ai_bg);
+
+        // 5. Disable "Tampilkan AI Thinking" in Settings → Theme tab (index 1)
+        app.execute_palette_action(PaletteAction::OpenSettings);
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('4'), KeyModifiers::NONE)));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+        assert!(!app.thinking.visible);
+        assert!(!app.config.defaults.show_thinking);
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let buf2 = terminal.backend().buffer().clone();
+        let screen2: String = buf2.content.iter().map(|c| c.symbol()).collect();
+        assert!(!screen2.contains("Step 1: inspect src/main.rs"));
+        assert!(!screen2.contains("Menyapa balik user dengan ramah"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn first_run_creates_directory_structure() {
+        let root = std::env::temp_dir().join(format!("primatha_init_{}", crate::util::short_id()));
+        let paths = Paths { root: root.clone() };
+        assert!(paths.ensure().unwrap());
+        assert!(paths.config_file().exists());
+        assert!(paths.skills_dir().is_dir());
+        assert!(paths.sessions_dir().is_dir());
+        assert!(paths.memory_file().exists());
+        assert!(!paths.ensure().unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn custom_api_full_form_renders_and_saves() {
+        let (mut app, root) = test_app();
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        // Open full Custom API form (all fields visible at once)
+        app.open_add_custom_api(false);
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let screen: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("1. Nama"));
+        assert!(screen.contains("2. URL"));
+        assert!(screen.contains("3. API Key"));
+        assert!(screen.contains("Test API"));
+        assert!(screen.contains("Konfirmasi & Simpan"));
+
+        // Fill Nama → Tab → URL → Tab → API Key
+        events::handle_event(&mut app, Event::Paste("My DeepSeek".into()));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)));
+        events::handle_event(&mut app, Event::Paste("https://api.deepseek.com/v1".into()));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)));
+        events::handle_event(&mut app, Event::Paste("sk-secret-123456".into()));
+
+        // Simulate Test API result arriving
+        if let Overlay::AddCustomApi(st) = &mut app.overlay {
+            st.testing = false;
+            st.default_model = "deepseek-chat".into();
+            st.test_result = Some(crate::agent::providers::openai::ApiTestResult {
+                ok: true,
+                status: Some(200),
+                latency_ms: 85,
+                message: "HTTP 200 OK (85ms) — ditemukan 2 model".into(),
+                discovered_models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+            });
+        }
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+
+        // Confirm & Save via Ctrl-S
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)));
+        assert!(matches!(app.overlay, Overlay::None));
+        assert_eq!(app.provider_name, "my-deepseek");
+        assert_eq!(app.model_name, "deepseek-chat");
+        let saved = app.config.providers.get("my-deepseek").expect("provider saved");
+        assert_eq!(saved.base_url(), "https://api.deepseek.com/v1");
+        assert_eq!(saved.api_key.as_deref(), Some("sk-secret-123456"));
+        assert_eq!(saved.models, vec!["deepseek-chat", "deepseek-reasoner"]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
