@@ -1,8 +1,8 @@
 # Primatha (prmth) installer for Windows PowerShell
-# Usage: irm https://raw.githubusercontent.com/primathaa/prmth/main/install.ps1 | iex
+# Usage: irm https://raw.githubusercontent.com/primathaa/PRIMATHA-CLI/main/install.ps1 | iex
 $ErrorActionPreference = "Stop"
 
-$Repo = if ($env:PRMTH_REPO) { $env:PRMTH_REPO } else { "primathaa/prmth" }
+$Repo = if ($env:PRMTH_REPO) { $env:PRMTH_REPO } else { "primathaa/PRIMATHA-CLI" }
 $Version = if ($env:PRMTH_VERSION) { $env:PRMTH_VERSION } else { "latest" }
 $InstallDir = if ($env:PRMTH_INSTALL_DIR) { $env:PRMTH_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "prmth\bin" }
 

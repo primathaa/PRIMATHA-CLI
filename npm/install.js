@@ -8,7 +8,7 @@ const https = require("https");
 const { execFileSync } = require("child_process");
 
 const pkg = require("../package.json");
-const REPO = process.env.PRMTH_REPO || "primathaa/prmth";
+const REPO = process.env.PRMTH_REPO || "primathaa/PRIMATHA-CLI";
 const VERSION = pkg.version;
 const NATIVE_DIR = path.join(__dirname, "native");
 

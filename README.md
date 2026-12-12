@@ -14,21 +14,21 @@
 ```bash
 npm install -g prmth
 ```
-*(Atau langsung dari GitHub: `npm install -g github:primathaa/prmth`)*
+*(Atau langsung dari GitHub: `npm install -g github:primathaa/PRIMATHA-CLI`)*
 
 ### 2. curl (Linux & macOS)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/primathaa/prmth/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/primathaa/PRIMATHA-CLI/main/install.sh | sh
 ```
 
 ### 3. PowerShell (Windows)
 ```powershell
-irm https://raw.githubusercontent.com/primathaa/prmth/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/primathaa/PRIMATHA-CLI/main/install.ps1 | iex
 ```
 
 ### 4. Cargo (dari source Rust)
 ```bash
-cargo install --git https://github.com/primathaa/prmth
+cargo install --git https://github.com/primathaa/PRIMATHA-CLI
 ```
 
 Setelah terinstall, jalankan dengan perintah:

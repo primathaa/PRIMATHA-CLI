@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Primatha (prmth) installer for Linux and macOS
-# Usage: curl -fsSL https://raw.githubusercontent.com/primathaa/prmth/main/install.sh | sh
+# Usage: curl -fsSL https://raw.githubusercontent.com/primathaa/PRIMATHA-CLI/main/install.sh | sh
 set -eu
 
-REPO="${PRMTH_REPO:-primathaa/prmth}"
+REPO="${PRMTH_REPO:-primathaa/PRIMATHA-CLI}"
 INSTALL_DIR="${PRMTH_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${PRMTH_VERSION:-latest}"
 

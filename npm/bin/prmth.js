@@ -14,7 +14,7 @@ if (!fs.existsSync(binPath)) {
     "[prmth] Native binary not found at " +
       binPath +
       "\nRun `npm rebuild prmth` or install via curl:\n" +
-      "  curl -fsSL https://raw.githubusercontent.com/primathaa/prmth/main/install.sh | sh"
+      "  curl -fsSL https://raw.githubusercontent.com/primathaa/PRIMATHA-CLI/main/install.sh | sh"
   );
   process.exit(1);
 }
