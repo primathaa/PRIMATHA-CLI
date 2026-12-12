@@ -1,6 +1,12 @@
-# Primatha (`prmth`)
+<p align="center">
+  <img src="assets/logo.png" alt="Primatha CLI Logo" width="160" />
+</p>
 
-Minimalist, dark-theme agentic coding CLI built in Rust (`ratatui` + `crossterm`).
+<h1 align="center">Primatha (<code>prmth</code>)</h1>
+
+<p align="center">
+  Minimalist, dark-theme agentic coding CLI built in Rust (<code>ratatui</code> + <code>crossterm</code>).
+</p>
 
 ## Instalasi
 

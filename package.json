@@ -10,6 +10,7 @@
   "files": [
     "npm/bin/prmth.js",
     "npm/install.js",
+    "assets/logo.png",
     "skills/",
     "README.md"
   ],
