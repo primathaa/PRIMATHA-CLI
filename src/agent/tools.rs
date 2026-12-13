@@ -99,6 +99,18 @@ pub fn tool_specs(config: &Config) -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "search_files".into(),
+            description: "Search for a text or pattern across files in the workspace (case-insensitive substring match with file:line numbers).".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Text or symbol to search for" },
+                    "path": { "type": "string", "description": "Optional subdirectory or file to search in (defaults to '.')" }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolSpec {
             name: "run_shell".into(),
             description: "Execute a shell command in the workspace directory. Requires user confirmation.".into(),
             parameters: json!({
@@ -180,6 +192,10 @@ pub fn describe_call(call: &ToolCall) -> (ActionBadgeKind, String, String) {
             let p = arg("path");
             let p = if p.is_empty() { "." } else { p };
             (ActionBadgeKind::File, format!("ls {p}"), p.to_string())
+        }
+        "search_files" => {
+            let q = arg("query");
+            (ActionBadgeKind::File, format!("grep \"{}\"", crate::util::truncate(q, 50)), q.to_string())
         }
         "run_shell" => {
             let cmd = arg("command");
@@ -325,6 +341,23 @@ async fn run_inner(
             let text = if entries.is_empty() { "(empty directory)".into() } else { entries.join("\n") };
             Ok((Some(format!("ls {raw} ({} items)", entries.len())), crate::util::truncate(&text, 18_000), None))
         }
+        "search_files" => {
+            let query = get_str("query").ok_or_else(|| anyhow!("missing 'query'"))?;
+            if query.trim().is_empty() {
+                bail!("'query' cannot be empty");
+            }
+            let raw = get_str("path").filter(|s| !s.is_empty()).unwrap_or(".");
+            let root = resolve_path(workdir, raw);
+            let mut matches = Vec::new();
+            search_tree(&root, &root, &query.to_ascii_lowercase(), &mut matches)?;
+            let count = matches.len();
+            let text = if matches.is_empty() {
+                format!("No matches for '{query}' in {raw}")
+            } else {
+                matches.join("\n")
+            };
+            Ok((Some(format!("grep \"{}\" ({count} hits)", crate::util::truncate(query, 40))), crate::util::truncate(&text, 20_000), None))
+        }
         "run_shell" => {
             let cmd = get_str("command").ok_or_else(|| anyhow!("missing 'command'"))?;
             let cwd = get_str("cwd").map(|c| resolve_path(workdir, c)).unwrap_or_else(|| workdir.to_path_buf());
@@ -383,6 +416,50 @@ fn walk_tree(base: &Path, dir: &Path, depth: usize, max_depth: usize, out: &mut 
         }
     }
     Ok(())
+}
+
+fn search_tree(base: &Path, target: &Path, q_lower: &str, out: &mut Vec<String>) -> Result<()> {
+    if out.len() >= 120 {
+        return Ok(());
+    }
+    if target.is_file() {
+        search_file(base, target, q_lower, out);
+        return Ok(());
+    }
+    let read = std::fs::read_dir(target).with_context(|| format!("searching {}", target.display()))?;
+    for entry in read.flatten() {
+        if out.len() >= 120 {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(name.as_str(), ".git" | "target" | "node_modules" | ".venv" | "__pycache__" | "dist" | "build") {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = search_tree(base, &path, q_lower, out);
+        } else if path.is_file() {
+            search_file(base, &path, q_lower, out);
+        }
+    }
+    Ok(())
+}
+
+fn search_file(base: &Path, file: &Path, q_lower: &str, out: &mut Vec<String>) {
+    let Ok(meta) = std::fs::metadata(file) else { return };
+    if meta.len() > 512 * 1024 {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let rel = file.strip_prefix(base).unwrap_or(file).to_string_lossy();
+    for (idx, line) in text.lines().enumerate() {
+        if out.len() >= 120 {
+            break;
+        }
+        if line.to_ascii_lowercase().contains(q_lower) {
+            out.push(format!("{rel}:{}: {}", idx + 1, crate::util::truncate(line.trim(), 160)));
+        }
+    }
 }
 
 async fn run_shell_cmd(cmd: &str, cwd: &Path, timeout: Duration, cancel: &CancellationToken) -> Result<String> {
@@ -466,6 +543,16 @@ mod tests {
         let res = execute_tool(&r, &dir, &cfg, &cancel).await;
         assert!(res.output.contains("TWO"));
         assert_eq!(res.file_read.as_deref(), Some("a.txt"));
+
+        let s = ToolCall {
+            id: "4".into(),
+            name: "search_files".into(),
+            arguments: json!({"query": "two"}),
+            signature: None,
+        };
+        let res = execute_tool(&s, &dir, &cfg, &cancel).await;
+        assert!(!res.is_error);
+        assert!(res.output.contains("a.txt:2: TWO"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
