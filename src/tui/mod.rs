@@ -300,4 +300,116 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// Run with `cargo test dump_tui_screenshots -- --ignored` to export real TUI buffers as JSON.
+    #[test]
+    #[ignore]
+    fn dump_tui_screenshots() {
+        use ratatui::style::{Color, Modifier};
+
+        fn color_hex(c: Color, default_hex: &str) -> String {
+            match c {
+                Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+                _ => default_hex.to_string(),
+            }
+        }
+
+        fn dump_buf(buf: &ratatui::buffer::Buffer, out_path: &str) {
+            let mut rows = Vec::with_capacity(buf.area.height as usize);
+            for y in 0..buf.area.height {
+                let mut cells = Vec::with_capacity(buf.area.width as usize);
+                for x in 0..buf.area.width {
+                    let cell = &buf[(x, y)];
+                    cells.push(serde_json::json!({
+                        "s": cell.symbol(),
+                        "fg": color_hex(cell.fg, "#ececee"),
+                        "bg": color_hex(cell.bg, "#2d2d2d"),
+                        "b": cell.modifier.contains(Modifier::BOLD),
+                        "i": cell.modifier.contains(Modifier::ITALIC),
+                    }));
+                }
+                rows.push(cells);
+            }
+            let payload = serde_json::json!({
+                "width": buf.area.width,
+                "height": buf.area.height,
+                "rows": rows,
+            });
+            std::fs::write(out_path, serde_json::to_string(&payload).unwrap()).unwrap();
+        }
+
+        let out_dir = PathBuf::from("/tmp/prmth_screens");
+        std::fs::create_dir_all(&out_dir).unwrap();
+
+        let (mut app, root) = test_app();
+        app.provider_name = "anthropic".into();
+        app.model_name = "claude-sonnet-4-5".into();
+        app.session.rename_session(&app.session.meta.id.clone(), "Landing Page Redesign").unwrap();
+        app.session.record_usage("anthropic", "claude-sonnet-4-5", 18400, 4200).unwrap();
+
+        // Add a second session in history so sidebar looks realistic
+        let s2 = app.store.create_session("openai", "gpt-5").unwrap();
+        app.store.set_title(&s2.id, "Fix Auth Middleware").unwrap();
+        app.store.record_usage(&s2.id, "openai", "gpt-5", 9200, 1800).unwrap();
+        app.refresh_sidebar_sessions();
+
+        app.transcript.push(crate::tui::app::TranscriptItem::User {
+            text: "Buatin landing page SaaS analitik yang clean, jangan kayak template AI generik.".into(),
+            skills: vec!["ui-ux-pro-max".into(), "design-system".into()],
+        });
+        app.transcript.push(crate::tui::app::TranscriptItem::Badge {
+            kind: crate::agent::tools::ActionBadgeKind::File,
+            summary: "read package.json".into(),
+            output_preview: Some("Next.js 15 + Tailwind CSS v4 + lucide-react terdeteksi".into()),
+            is_error: false,
+        });
+        app.transcript.push(crate::tui::app::TranscriptItem::Badge {
+            kind: crate::agent::tools::ActionBadgeKind::Patch,
+            summary: "src/app/globals.css +28 -4".into(),
+            output_preview: None,
+            is_error: false,
+        });
+        app.transcript.push(crate::tui::app::TranscriptItem::Assistant {
+            text: "## Design System & Layout Selesai\n\nToken warna **3-layer** (`#F8F7F4` warm paper, `#141413` ink, `#B45309` amber accent) dan tipografi *Instrument Serif + Plus Jakarta Sans* sudah diterapkan di `src/app/globals.css`.\n\n```css\n:root {\n  --bg: #F8F7F4;\n  --fg: #141413;\n  --accent: #B45309;\n}\n```\n\n- Ikon SVG konsisten memakai `lucide-react` (tanpa emoji)\n- Kontras teks >= 4.5:1 di light & dark mode".into(),
+            thinking: Some("Cek package.json dulu untuk stack, lalu definisikan token warna 3-layer sebelum menyusun komponen hero asimetris.".into()),
+        });
+
+        let mut terminal = Terminal::new(TestBackend::new(124, 36)).unwrap();
+
+        // 1. Main 30/70 TUI screen
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        dump_buf(terminal.backend().buffer(), &out_dir.join("tui-main.json").to_string_lossy());
+
+        // 2. Ctrl-P Command Palette
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL)));
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        dump_buf(terminal.backend().buffer(), &out_dir.join("command-palette.json").to_string_lossy());
+
+        // 3. Full Custom API Form (/add-api)
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        app.open_add_custom_api(false);
+        if let Overlay::AddCustomApi(st) = &mut app.overlay {
+            st.name = "deepseek".into();
+            st.base_url = "https://api.deepseek.com/v1".into();
+            st.api_key = "sk-deepseek-prod-98a7f1c2".into();
+            st.default_model = "deepseek-chat".into();
+            st.test_result = Some(crate::agent::providers::openai::ApiTestResult {
+                ok: true,
+                status: Some(200),
+                latency_ms: 92,
+                message: "HTTP 200 OK (92ms) — ditemukan 2 model".into(),
+                discovered_models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+            });
+        }
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        dump_buf(terminal.backend().buffer(), &out_dir.join("custom-api.json").to_string_lossy());
+
+        // 4. Settings → Tab 5 Panduan
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        app.execute_palette_action(PaletteAction::ShowHelp);
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        dump_buf(terminal.backend().buffer(), &out_dir.join("settings-guide.json").to_string_lossy());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
