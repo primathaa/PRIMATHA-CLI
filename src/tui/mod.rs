@@ -103,7 +103,7 @@ mod tests {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        // 1. Main welcome screen with 30/70 split & 200k token display
+        // 1. Main welcome screen: clean UI (NO Ctrl-P / Shift+Enter shortcut clutter!), 30/70 split & 200k token display
         terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
         let buf = terminal.backend().buffer().clone();
         let screen: String = buf.content.iter().map(|c| c.symbol()).collect();
@@ -115,6 +115,20 @@ mod tests {
         assert!(screen.contains("70%"));
         assert!(screen.contains("Dibuat"));
         assert!(screen.contains("Diperbarui"));
+        assert!(!screen.contains("Ctrl-P"), "main UI must not show Ctrl-P shortcut clutter");
+        assert!(!screen.contains("Shift+Enter"), "main UI must not show Shift+Enter clutter");
+
+        // Update notification badge appears cleanly when GitHub reports a newer version
+        app.update_available = Some(crate::updater::UpdateInfo {
+            latest_version: "0.2.0".into(),
+            tag_name: "v0.2.0".into(),
+            html_url: "https://github.com/primathaa/PRIMATHA-CLI/releases/tag/v0.2.0".into(),
+            headline: None,
+        });
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let upd_screen: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(upd_screen.contains("v0.2.0 tersedia (/update)"));
+        app.update_available = None;
 
         // Resize split live with Alt+] → 35% / 65%
         events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::ALT)));
@@ -143,13 +157,24 @@ mod tests {
         assert!(matches!(app.overlay, Overlay::Palette(_)));
         terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
 
-        // 3. Open Settings (all 4 tabs)
+        // 3. Open Settings (all 5 tabs, including Tab 5 Panduan)
         app.execute_palette_action(PaletteAction::OpenSettings);
         assert!(matches!(app.overlay, Overlay::Settings(_)));
-        for _ in 0..4 {
+        for _ in 0..5 {
             terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
             events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)));
         }
+        // Directly open Panduan tab via ShowHelp action & verify scrolling to section 5 (/update)
+        app.execute_palette_action(PaletteAction::ShowHelp);
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let guide_screen: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(guide_screen.contains("5 Panduan"));
+        assert!(guide_screen.contains("Menyalin (Copy) Teks Chat"));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)));
+        events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)));
+        terminal.draw(|f| ui::layout::draw(f, &mut app)).unwrap();
+        let guide_screen_bottom: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(guide_screen_bottom.contains("/update"));
 
         // 4. Close overlay & render User + AI chat with distinct backgrounds + Thinking ON by default
         events::handle_event(&mut app, Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
@@ -191,6 +216,13 @@ mod tests {
         let screen2: String = buf2.content.iter().map(|c| c.symbol()).collect();
         assert!(!screen2.contains("Step 1: inspect src/main.rs"));
         assert!(!screen2.contains("Menyapa balik user dengan ramah"));
+
+        // Verify chat_plain_lines holds ONLY chat text (never sidebar info like "Dibuat" / "Sprint Rust")
+        let joined_chat = app.chat_plain_lines.join("\n");
+        assert!(joined_chat.contains("Halo Primatha"));
+        assert!(joined_chat.contains("Halo! Ada yang bisa dibantu?"));
+        assert!(!joined_chat.contains("Dibuat"));
+        assert!(!joined_chat.contains("Sprint Rust"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

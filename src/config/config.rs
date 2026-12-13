@@ -257,15 +257,17 @@ impl Default for MemoryConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
-    /// Capture the mouse (wheel scrolling & divider drag). Disables native text selection.
+    /// Capture the mouse (wheel scrolling, in-pane chat drag-copy & divider drag).
     pub mouse: bool,
     /// Left sidebar width percentage (default 30%, chat gets the remaining 70%).
     pub sidebar_percent: u16,
+    /// Show the left session/info sidebar (toggleable via `/sidebar` or Settings).
+    pub sidebar_visible: bool,
 }
 
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { mouse: true, sidebar_percent: 30 }
+        Self { mouse: true, sidebar_percent: 30, sidebar_visible: true }
     }
 }
 
@@ -494,8 +496,9 @@ max_inject_chars = 6000
 summarize_threshold_bytes = 51200
 
 [ui]
-mouse = true               # mouse-wheel scrolling & drag divider on screen
+mouse = true               # mouse-wheel scrolling, chat drag-copy & divider drag
 sidebar_percent = 30       # left info/session pane width % (right chat = 70%)
+sidebar_visible = true     # show/hide left sidebar (/sidebar)
 
 [providers.anthropic]
 kind = "anthropic"

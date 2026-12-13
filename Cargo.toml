@@ -1,6 +1,6 @@
 [package]
 name = "primatha"
-version = "0.1.0"
+version = "0.1.5"
 description = "Agentic coding CLI with a minimalist TUI"
 license = "MIT"
 edition = "2024"

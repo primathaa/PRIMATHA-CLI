@@ -35,6 +35,7 @@ impl ThinkingState {
         self.level
     }
 
+    #[allow(dead_code)]
     pub fn max_tokens(&self) -> u32 {
         self.level.max_tokens()
     }

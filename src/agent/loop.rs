@@ -8,6 +8,7 @@ use futures::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::craft::{PRIMATHA_CORE_CRAFT, load_workspace_instructions};
 use crate::agent::provider::{LlmProvider, Message, ModelChoice, StreamEvent, Usage};
 use crate::agent::skills::{LoadedSkill, SkillManager};
 use crate::agent::tools::{self, ActionBadgeKind};
@@ -64,14 +65,16 @@ pub fn build_system_prompt(ctx: &TurnContext) -> String {
         .map(|b| format!(" (git branch: {b})"))
         .unwrap_or_default();
     let mut sys = format!(
-        "You are Primatha, a focused, pragmatic agentic coding assistant running in the user's terminal.\n\
-         Workspace directory: {}{branch}\n\n\
-         Guidelines:\n\
-         - Inspect files before editing them. Prefer small, surgical `apply_patch` edits over rewriting whole files.\n\
-         - Explain your plan briefly, execute tools cleanly, and summarize what changed.\n\
-         - Keep answers concise and well-structured in Markdown.\n",
+        "{PRIMATHA_CORE_CRAFT}\n\
+         # Runtime Environment\n\
+         - Workspace directory: {}{branch}\n\
+         - Prefer surgical `apply_patch` edits over rewriting entire files; inspect target files before modifying.\n",
         ctx.workdir.display()
     );
+
+    if let Some(ws_doc) = load_workspace_instructions(&ctx.workdir) {
+        sys.push_str(&ws_doc);
+    }
 
     let connected = connectors::connected_summary(&ctx.config);
     if !connected.is_empty() {

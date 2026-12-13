@@ -18,6 +18,9 @@ pub enum PaletteAction {
     SwitchSession,
     NewSession,
     RenameSession,
+    CopyLastResponse,
+    CopyAllChat,
+    ToggleSidebar,
     OpenSettings,
     ConnectIntegration,
     ToggleThinkingVisibility,
@@ -25,6 +28,7 @@ pub enum PaletteAction {
     AddSkill,
     ManageSkills,
     GitMenu,
+    CheckUpdate,
     ClearContext,
     ShowHelp,
 }
@@ -77,9 +81,27 @@ impl PaletteState {
                 shortcut: "/rename",
             },
             PaletteEntry {
+                action: PaletteAction::CopyLastResponse,
+                label: "Copy Last AI Response".into(),
+                hint: "Salin balasan AI terakhir ke clipboard".into(),
+                shortcut: "/copy",
+            },
+            PaletteEntry {
+                action: PaletteAction::CopyAllChat,
+                label: "Copy Entire Chat".into(),
+                hint: "Salin seluruh chat sesi ini (tanpa sidebar)".into(),
+                shortcut: "/copy all",
+            },
+            PaletteEntry {
+                action: PaletteAction::ToggleSidebar,
+                label: "Toggle Session Sidebar".into(),
+                hint: "Tampilkan atau sembunyikan panel sesi kiri".into(),
+                shortcut: "/sidebar",
+            },
+            PaletteEntry {
                 action: PaletteAction::OpenSettings,
-                label: "Open Settings".into(),
-                hint: "API Keys, Memory, Integrations, Theme".into(),
+                label: "Open Settings & Panduan".into(),
+                hint: "API Keys, Memory, Integrations, Tampilan, Panduan".into(),
                 shortcut: "/settings",
             },
             PaletteEntry {
@@ -119,16 +141,22 @@ impl PaletteState {
                 shortcut: "/git",
             },
             PaletteEntry {
+                action: PaletteAction::CheckUpdate,
+                label: "Update Primatha".into(),
+                hint: "Cek & install versi terbaru dari GitHub".into(),
+                shortcut: "/update",
+            },
+            PaletteEntry {
                 action: PaletteAction::ClearContext,
                 label: "Clear Context".into(),
-                hint: "Reset current session messages".into(),
+                hint: "Bersihkan pesan di sesi aktif".into(),
                 shortcut: "/clear",
             },
             PaletteEntry {
                 action: PaletteAction::ShowHelp,
-                label: "Keyboard Shortcuts & Help".into(),
-                hint: "View all keybindings and slash commands".into(),
-                shortcut: "/help",
+                label: "Panduan Penggunaan".into(),
+                hint: "Buka tab Panduan lengkap di Pengaturan".into(),
+                shortcut: "/guide",
             },
         ]
     }

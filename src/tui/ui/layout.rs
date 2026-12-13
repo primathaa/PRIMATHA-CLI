@@ -31,15 +31,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     render_status_bar(frame, root[0], app, &theme);
 
-    // 2-pane split: Left (default 30% info + sessions) │ Right (default 70% chat + input)
-    let left_pct = app.sidebar_percent.clamp(15, 55);
-    let right_pct = 100u16.saturating_sub(left_pct);
-    let body = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(left_pct), Constraint::Percentage(right_pct)])
-        .split(root[1]);
-
-    render_sidebar(frame, body[0], app, &theme);
+    // 2-pane split: Left (default 30% info + sessions, collapsible) │ Right (chat + input)
+    let right_area = if app.sidebar_visible {
+        let left_pct = app.sidebar_percent.clamp(15, 55);
+        let right_pct = 100u16.saturating_sub(left_pct);
+        let body = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(left_pct), Constraint::Percentage(right_pct)])
+            .split(root[1]);
+        render_sidebar(frame, body[0], app, &theme);
+        body[1]
+    } else {
+        root[1]
+    };
 
     let input_lines = app.input.lines().count().max(1).min(4) as u16;
     let confirm_height = if app.pending_confirm.is_some() { 4 } else { 0 };
@@ -50,7 +54,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Constraint::Length(confirm_height),  // Confirmation bar (when active)
             Constraint::Length(input_lines + 2), // Input pane (1-4 lines + borders)
         ])
-        .split(body[1]);
+        .split(right_area);
 
     render_middle(frame, right[0], app, &theme);
     if confirm_height > 0 {
@@ -83,7 +87,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Overlay::GitMenu(st) => render_git_menu(frame, area, st, &theme),
         Overlay::GitCommit(st) => render_git_commit(frame, area, st, app.tick, &theme),
         Overlay::GitOutput(st) => render_git_output(frame, area, st, &theme),
-        Overlay::Help => render_help_modal(frame, area, &theme),
     }
 }
 
@@ -100,15 +103,25 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         ),
         Span::styled("· ", Style::default().fg(theme.muted)),
         Span::styled(format!("thinking:{}", app.thinking.level), Style::default().fg(theme.accent)),
-        Span::styled(if app.thinking.visible { "" } else { " (hidden)" }, Style::default().fg(theme.muted)),
-        Span::styled(format!(" · tokens: {used}/{ctx_limit} "), Style::default().fg(theme.muted)),
+        Span::styled(if app.thinking.visible { "" } else { " (off)" }, Style::default().fg(theme.muted)),
+        Span::styled(format!(" · {used}/{ctx_limit} "), Style::default().fg(theme.muted)),
         Span::styled(
             format!("· memory:{mem_status}"),
             Style::default().fg(if app.config.memory.enabled { theme.success } else { theme.muted }),
         ),
     ];
 
-    if app.streaming {
+    if let Some(upd) = &app.update_available {
+        left_spans.push(Span::styled(
+            format!("  ⬆ v{} tersedia (/update)", upd.latest_version),
+            Style::default().fg(theme.warning).add_modifier(Modifier::BOLD),
+        ));
+    } else if app.updating {
+        left_spans.push(Span::styled(
+            format!("  {} updating…", spinner_frame(app.tick)),
+            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+        ));
+    } else if app.streaming {
         left_spans.push(Span::styled(
             format!("  {} ", spinner_frame(app.tick)),
             Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
@@ -120,7 +133,7 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let right_span = if let Some(toast) = app.active_toast() {
         toast.span(theme)
     } else {
-        Span::styled(" Ctrl-P menu · Ctrl-B sesi · Alt+[/] split ", Style::default().fg(theme.muted))
+        Span::styled(concat!(" v", env!("CARGO_PKG_VERSION"), " "), Style::default().fg(theme.muted))
     };
     let max_right = area.width.saturating_sub(left_width + 1);
     let right_width = (right_span.width() as u16).min(max_right);
@@ -144,7 +157,7 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
     let outer = Block::default()
         .title(Span::styled(
-            if focused { " ◆ Sesi & Info [FOKUS] " } else { " ◆ Sesi & Info " },
+            " ◆ Sesi ",
             Style::default().fg(if focused { theme.accent } else { theme.muted }).add_modifier(Modifier::BOLD),
         ))
         .title_bottom(Line::from(Span::styled(ratio_label, Style::default().fg(theme.muted))).right_aligned())
@@ -154,52 +167,39 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let info_height = 10u16.min(inner.height.saturating_sub(4)).max(5);
+    let rename_h = if app.sidebar_renaming.is_some() { 2 } else { 0 };
+    let info_height = 8u16.min(inner.height.saturating_sub(3)).max(5);
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(info_height), Constraint::Min(3), Constraint::Length(2)])
+        .constraints([Constraint::Length(info_height), Constraint::Min(2), Constraint::Length(rename_h)])
         .split(inner);
 
-    // 1. Active Session Metadata Card (Nama, Token, Tanggal Dibuat, Terakhir Diperbarui)
     let meta = &app.session.meta;
     let used_ctx = app.session.estimated_context_tokens();
     let ctx_limit = app.config.agent.context_limit.max(1);
-    let bar_w = sections[0].width.saturating_sub(4).clamp(8, 24) as usize;
+    let bar_w = sections[0].width.saturating_sub(3).clamp(8, 26) as usize;
     let filled = (((used_ctx.min(ctx_limit) as f64) / (ctx_limit as f64)) * bar_w as f64).round() as usize;
-    let bar = format!("{}{}", "█".repeat(filled), "░".repeat(bar_w.saturating_sub(filled)));
+    let bar = format!("{}{}", "━".repeat(filled), "─".repeat(bar_w.saturating_sub(filled)));
 
     let info_lines = vec![
+        Line::from(Span::styled(
+            format!(" {}", crate::util::truncate(&meta.title, sections[0].width.saturating_sub(2) as usize)),
+            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+        )),
         Line::from(vec![
-            Span::styled(" Sesi: ", Style::default().fg(theme.muted)),
-            Span::styled(
-                crate::util::truncate(&meta.title, sections[0].width.saturating_sub(8) as usize),
-                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled(" Token: ", Style::default().fg(theme.muted)),
+            Span::styled(" Token      ", Style::default().fg(theme.muted)),
             Span::styled(
                 format!("{} / {}", crate::util::human_tokens(used_ctx), crate::util::human_tokens(ctx_limit)),
                 Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
             ),
         ]),
-        Line::from(Span::styled(format!(" {bar}"), Style::default().fg(theme.accent))),
-        Line::from(Span::styled(
-            format!(
-                " In {} · Out {} · Max {}",
-                crate::util::human_tokens(meta.input_tokens),
-                crate::util::human_tokens(meta.output_tokens),
-                crate::util::human_tokens(app.thinking.max_tokens() as u64),
-            ),
-            Style::default().fg(theme.muted),
-        )),
-        Line::from(""),
+        Line::from(Span::styled(format!(" {bar}"), Style::default().fg(theme.accent_dim))),
         Line::from(vec![
-            Span::styled(" Dibuat    : ", Style::default().fg(theme.muted)),
+            Span::styled(" Dibuat     ", Style::default().fg(theme.muted)),
             Span::styled(crate::util::pretty_datetime(&meta.created_at), Style::default().fg(theme.text)),
         ]),
         Line::from(vec![
-            Span::styled(" Diperbarui: ", Style::default().fg(theme.muted)),
+            Span::styled(" Diperbarui ", Style::default().fg(theme.muted)),
             Span::styled(crate::util::pretty_datetime(&meta.updated_at), Style::default().fg(theme.text)),
         ]),
     ];
@@ -211,36 +211,33 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         sections[0],
     );
 
-    // 2. Session List (switch / add / rename / delete)
-    let list_title = format!(" Daftar Sesi ({}) ", app.sidebar_sessions.len());
-    let max_title = sections[1].width.saturating_sub(10).max(8) as usize;
+    // Compact, clean 1-line session rows
+    let list_title = format!(" Riwayat ({}) ", app.sidebar_sessions.len());
+    let avail_w = sections[1].width.saturating_sub(2) as usize;
     let items: Vec<ListItem> = app
         .sidebar_sessions
         .iter()
         .map(|s| {
             let is_active = s.id == meta.id;
-            let dot = if is_active { "● " } else { "  " };
-            let title_str = crate::util::truncate(&s.title, max_title);
-            ListItem::new(vec![
-                Line::from(vec![
-                    Span::styled(dot, Style::default().fg(if is_active { theme.accent } else { theme.muted })),
-                    Span::styled(
-                        title_str,
-                        Style::default()
-                            .fg(if is_active { theme.text } else { theme.muted })
-                            .add_modifier(if is_active { Modifier::BOLD } else { Modifier::empty() }),
-                    ),
-                ]),
-                Line::from(Span::styled(
-                    format!(
-                        "   {} msg · {} tok · {}",
-                        s.message_count,
-                        crate::util::human_tokens(s.input_tokens + s.output_tokens),
-                        crate::util::pretty_time(&s.updated_at),
-                    ),
-                    Style::default().fg(theme.muted),
-                )),
-            ])
+            let dot = if is_active { " ● " } else { "   " };
+            let tok = crate::util::human_tokens(s.input_tokens + s.output_tokens);
+            let meta_tag = format!(" {tok}");
+            let title_max = avail_w.saturating_sub(3 + meta_tag.len() + 1).max(6);
+            let title_str = crate::util::truncate(&s.title, title_max);
+            let pad = avail_w
+                .saturating_sub(3 + title_str.width() + meta_tag.len())
+                .max(1);
+            ListItem::new(Line::from(vec![
+                Span::styled(dot, Style::default().fg(if is_active { theme.accent } else { theme.muted })),
+                Span::styled(
+                    title_str,
+                    Style::default()
+                        .fg(if is_active { theme.text } else { theme.muted })
+                        .add_modifier(if is_active { Modifier::BOLD } else { Modifier::empty() }),
+                ),
+                Span::raw(" ".repeat(pad)),
+                Span::styled(meta_tag, Style::default().fg(theme.muted)),
+            ]))
         })
         .collect();
 
@@ -249,7 +246,7 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         ls.select(Some(app.sidebar_selected.min(items.len() - 1)));
     }
     let list = List::new(items)
-        .block(Block::default().title(Span::styled(list_title, Style::default().fg(theme.accent_dim))))
+        .block(Block::default().title(Span::styled(list_title, Style::default().fg(theme.muted))))
         .highlight_style(if focused {
             Style::default().bg(theme.selection_bg).fg(theme.accent)
         } else {
@@ -257,7 +254,6 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         });
     frame.render_stateful_widget(list, sections[1], &mut ls);
 
-    // 3. Bottom area: inline rename input OR sidebar action hints
     if let Some((_, buf)) = &app.sidebar_renaming {
         let p = Paragraph::new(Line::from(vec![
             Span::styled(" Nama: ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
@@ -266,15 +262,6 @@ fn render_sidebar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         ]))
         .style(Style::default().bg(theme.surface))
         .block(Block::default().borders(Borders::TOP).border_style(Style::default().fg(theme.accent)));
-        frame.render_widget(p, sections[2]);
-    } else {
-        let hint = if focused {
-            " Enter ganti · n baru · r rename · d hapus · Esc chat"
-        } else {
-            " Ctrl-B sesi · Alt+[/] lebar"
-        };
-        let p = Paragraph::new(Line::from(Span::styled(hint, Style::default().fg(theme.muted))))
-            .block(Block::default().borders(Borders::TOP).border_style(Style::default().fg(theme.border)));
         frame.render_widget(p, sections[2]);
     }
 }
@@ -293,7 +280,15 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         area
     };
 
+    app.chat_inner_rect = Rect::new(
+        output_area.x.saturating_add(1),
+        output_area.y.saturating_add(1),
+        output_area.width.saturating_sub(2),
+        output_area.height.saturating_sub(2),
+    );
+
     if app.transcript.is_empty() && !app.streaming {
+        app.chat_plain_lines.clear();
         render_welcome(frame, output_area, app, theme);
         return;
     }
@@ -376,7 +371,7 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                             Line::from(vec![
                                 Span::styled(" ▎ ", Style::default().fg(theme.accent_dim).bg(theme.thinking_bg)),
                                 Span::styled(
-                                    "▾ Thinking (Ctrl-O ringkas)",
+                                    "▾ Thinking",
                                     Style::default().fg(theme.accent).bg(theme.thinking_bg).add_modifier(Modifier::ITALIC),
                                 ),
                             ]),
@@ -398,7 +393,7 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                             );
                         }
                     } else {
-                        let preview = crate::util::truncate(crate::util::first_line(t.trim()), 68);
+                        let preview = crate::util::truncate(crate::util::first_line(t.trim()), 72);
                         push_padded(
                             &mut lines,
                             Line::from(vec![
@@ -411,7 +406,6 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                                     preview,
                                     Style::default().fg(theme.thinking_fg).bg(theme.thinking_bg).add_modifier(Modifier::ITALIC),
                                 ),
-                                Span::styled("  (Ctrl-O buka)", Style::default().fg(theme.muted).bg(theme.thinking_bg)),
                             ]),
                             theme.thinking_bg,
                             Some(think_bar.clone()),
@@ -483,11 +477,11 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                 push_padded(&mut lines, md_line, bg, Some(cont));
             }
         }
-        // Spinner on a separate line (purple #C9A8E0).
+        // Clean spinner line without shortcut noise.
         let label = if app.thinking.visible && !app.stream_thinking.is_empty() && app.stream_text.is_empty() {
             "Thinking…"
         } else if app.stream_text.is_empty() {
-            "Waiting for model…"
+            "Waiting…"
         } else {
             "Streaming…"
         };
@@ -497,14 +491,41 @@ fn render_middle(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                 Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
             ),
             Span::styled(label, Style::default().fg(theme.accent)),
-            Span::styled("  (Esc interrupt)", Style::default().fg(theme.muted)),
         ]));
     }
 
     let _ = (ai_line_style, think_line_style);
+
+    // Record clean plain text per visual chat row (strip decorative ` ▎ ` bar + trailing pad)
+    // so dragging the mouse inside the chat area copies ONLY pure chat text (never the left sidebar!).
+    app.chat_plain_lines = lines
+        .iter()
+        .map(|l| {
+            let raw: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+            let stripped = raw
+                .strip_prefix(" ▎   ")
+                .or_else(|| raw.strip_prefix(" ▎ "))
+                .unwrap_or(&raw);
+            stripped.trim_end().to_string()
+        })
+        .collect();
+
+    // Highlight active mouse drag-selection rows inside the chat pane.
+    if let Some(sel) = app.chat_selection {
+        let (s_idx, e_idx) = sel.range();
+        for (idx, line) in lines.iter_mut().enumerate() {
+            if idx >= s_idx && idx <= e_idx {
+                line.style = line.style.bg(theme.selection_bg);
+                for sp in &mut line.spans {
+                    sp.style = sp.style.bg(theme.selection_bg);
+                }
+            }
+        }
+    }
+
     // Exact visual line count since every line is already wrapped to `inner_width`.
     let max_scroll = lines.len().saturating_sub(inner_height) as u16;
-    if app.auto_scroll {
+    if app.auto_scroll && app.chat_selection.is_none() {
         app.scroll = max_scroll;
     } else {
         app.scroll = app.scroll.min(max_scroll);
@@ -562,40 +583,52 @@ fn render_welcome(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
     let skill_count = app.skills.list().map(|v| v.len()).unwrap_or(0);
     let mem_count = app.memory.entries().len();
-    let lines = vec![
+    let mut lines = vec![
         Line::from(""),
-        Line::from(Span::styled("   ◆  P R I M A T H A", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))),
+        Line::from(vec![
+            Span::styled("   ◆  P R I M A T H A", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
+            Span::styled(concat!("   v", env!("CARGO_PKG_VERSION")), Style::default().fg(theme.muted)),
+        ]),
         Line::from(Span::styled(
-            "   Minimalist agentic coding CLI · Rust + Ratatui",
+            "   Agentic coding & design assistant",
             Style::default().fg(theme.muted),
         )),
         Line::from(""),
         Line::from(vec![
-            Span::styled("   Model     ", Style::default().fg(theme.muted)),
+            Span::styled("   Model      ", Style::default().fg(theme.muted)),
             Span::styled(format!("{}/{}", app.provider_name, app.model_name), Style::default().fg(theme.text).add_modifier(Modifier::BOLD)),
-            Span::styled(format!("  (thinking: {})", app.thinking.level), Style::default().fg(theme.accent)),
+            Span::styled(format!("  ·  thinking {}", app.thinking.level), Style::default().fg(theme.accent)),
         ]),
         Line::from(vec![
-            Span::styled("   Workspace ", Style::default().fg(theme.muted)),
+            Span::styled("   Workspace  ", Style::default().fg(theme.muted)),
             Span::styled(app.workdir.display().to_string(), Style::default().fg(theme.text)),
         ]),
         Line::from(vec![
-            Span::styled("   Memory    ", Style::default().fg(theme.muted)),
-            Span::styled(format!("Supermemory active ({mem_count} notes)"), Style::default().fg(theme.success)),
-            Span::styled(format!(" · {skill_count} @skills installed"), Style::default().fg(theme.muted)),
+            Span::styled("   Konteks    ", Style::default().fg(theme.muted)),
+            Span::styled(format!("Supermemory aktif ({mem_count} catatan)"), Style::default().fg(theme.success)),
+            Span::styled(format!("  ·  {skill_count} skill siap"), Style::default().fg(theme.muted)),
         ]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("   Ctrl-P ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("Command Palette   ", Style::default().fg(theme.muted)),
-            Span::styled("Ctrl-T ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("Thinking Level   ", Style::default().fg(theme.muted)),
-            Span::styled("@skill ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("Invoke Skill   ", Style::default().fg(theme.muted)),
-            Span::styled("/help ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("Shortcuts", Style::default().fg(theme.muted)),
+            Span::styled("   Ketik ", Style::default().fg(theme.muted)),
+            Span::styled("/settings", Style::default().fg(theme.accent)),
+            Span::styled(" untuk membuka Pengaturan & Panduan penggunaan.", Style::default().fg(theme.muted)),
         ]),
     ];
+
+    if let Some(upd) = &app.update_available {
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled("   ⬆ ", Style::default().fg(theme.warning).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("Pembaruan v{} tersedia di GitHub — ketik ", upd.latest_version),
+                Style::default().fg(theme.warning),
+            ),
+            Span::styled("/update", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
+            Span::styled(" untuk memperbarui.", Style::default().fg(theme.warning)),
+        ]));
+    }
+
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
@@ -628,15 +661,9 @@ fn render_confirm_bar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 fn render_input_pane(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let focused = matches!(app.overlay, Overlay::None) && app.pending_confirm.is_none() && app.focus == FocusPane::Chat;
     let border_color = if focused { theme.border_focus } else { theme.border };
-    let title_hint = if app.streaming {
-        " Esc interrupt "
-    } else {
-        " Enter send · Shift+Enter newline · @skill · /cmd "
-    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color))
-        .title_bottom(Line::from(Span::styled(title_hint, Style::default().fg(theme.muted))).right_aligned())
         .style(Style::default().bg(theme.panel).fg(theme.text));
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -645,7 +672,7 @@ fn render_input_pane(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     if app.input.is_empty() {
         lines.push(Line::from(vec![
             Span::styled("▸ ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("Ask Primatha anything, type @skill or /command…", Style::default().fg(theme.muted)),
+            Span::styled("Tulis pesan…", Style::default().fg(theme.muted)),
         ]));
     } else {
         for (i, line) in app.input.split('\n').enumerate() {
@@ -1216,42 +1243,4 @@ fn render_git_output(frame: &mut Frame, area: Rect, st: &GitOutputState, theme: 
         .collect();
 
     frame.render_widget(Paragraph::new(styled).block(block).scroll((st.scroll, 0)), modal);
-}
-
-fn render_help_modal(frame: &mut Frame, area: Rect, theme: &Theme) {
-    let modal = centered_rect(70, 70, area);
-    frame.render_widget(Clear, modal);
-    let block = Block::default()
-        .title(Span::styled(" ◆ Primatha Shortcuts & Commands ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)))
-        .title_bottom(Line::from(Span::styled(" Esc / Enter close ", Style::default().fg(theme.muted))).right_aligned())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border_focus))
-        .style(Style::default().bg(theme.panel).fg(theme.text));
-
-    let rows = [
-        ("Ctrl-P", "Open Command Palette (fuzzy search)"),
-        ("Ctrl-B", "Fokus panel kiri (ganti/tambah/rename/hapus sesi)"),
-        ("Alt+[ / Alt+]", "Ubah rasio layar kiri/kanan (default 30% / 70%)"),
-        ("Enter", "Send message (or execute selected item)"),
-        ("Shift+Enter / Ctrl-J", "Insert newline in input"),
-        ("Tab", "Accept @skill or /command autocomplete"),
-        ("Esc", "Interrupt streaming / close overlay"),
-        ("Ctrl-T", "Cycle thinking level (low 8k → med 32k → high 64k)"),
-        ("Ctrl-O", "Expand / collapse thinking blocks in transcript"),
-        ("PgUp / PgDn", "Scroll output pane (End returns to live bottom)"),
-        ("Y / N", "Confirm or decline [SHELL] / [GIT] agent actions"),
-        ("Ctrl-C", "Interrupt / clear input / press twice to quit"),
-        ("@<skill>", "Inject installed skill into system prompt"),
-        ("/add-api /rename /git", "Slash shortcuts (/model /session /settings /clear)"),
-    ];
-    let lines: Vec<Line> = rows
-        .into_iter()
-        .map(|(k, v)| {
-            Line::from(vec![
-                Span::styled(format!("  {:<22}", k), Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-                Span::styled(v, Style::default().fg(theme.text)),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines).block(block).wrap(Wrap { trim: false }), modal);
 }

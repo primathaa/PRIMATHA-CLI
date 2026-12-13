@@ -1,6 +1,6 @@
 {
   "name": "prmth",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "description": "Primatha — minimalist agentic coding CLI with dark TUI, multi-provider streaming, skills, and builtin supermemory",
   "license": "MIT",
   "bin": {

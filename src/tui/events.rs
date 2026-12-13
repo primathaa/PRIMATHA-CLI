@@ -7,7 +7,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, Mou
 use crate::config::ThinkingLevel;
 use crate::git::ops as git_ops;
 use crate::integrations::connectors::IntegrationKind;
-use crate::tui::app::{AddSkillState, App, CustomApiField, FocusPane, Overlay};
+use crate::tui::app::{AddSkillState, App, ChatSelection, CustomApiField, FocusPane, Overlay};
 use crate::tui::theme::Theme;
 use crate::tui::ui::settings::{SettingsEditMode, SettingsState, SettingsTab};
 use crate::tui::ui::widgets::ToastKind;
@@ -18,22 +18,68 @@ pub fn handle_event(app: &mut App, ev: Event) {
         Event::Paste(text) => handle_paste(app, &text),
         Event::Mouse(m) => match m.kind {
             MouseEventKind::ScrollUp => {
+                if let Overlay::Settings(st) = &mut app.overlay
+                    && st.tab == SettingsTab::Guide
+                {
+                    st.guide_scroll = st.guide_scroll.saturating_sub(3);
+                    return;
+                }
                 app.auto_scroll = false;
                 app.scroll = app.scroll.saturating_sub(3);
+                if let Some(sel) = &mut app.chat_selection
+                    && sel.dragging
+                {
+                    sel.head_line = sel.head_line.saturating_sub(3);
+                }
             }
             MouseEventKind::ScrollDown => {
+                if let Overlay::Settings(st) = &mut app.overlay
+                    && st.tab == SettingsTab::Guide
+                {
+                    st.guide_scroll = st.guide_scroll.saturating_add(3);
+                    return;
+                }
                 app.scroll = app.scroll.saturating_add(3);
+                if let Some(sel) = &mut app.chat_selection
+                    && sel.dragging
+                {
+                    let max_idx = app.chat_plain_lines.len().saturating_sub(1);
+                    sel.head_line = (sel.head_line + 3).min(max_idx);
+                }
             }
             MouseEventKind::Down(MouseButton::Left) if matches!(app.overlay, Overlay::None) => {
                 let w = app.last_area_width.max(1);
-                let divider_x = (w as u32 * app.sidebar_percent as u32 / 100) as u16;
-                if m.column.abs_diff(divider_x) <= 2 && m.row >= 1 {
+                let divider_x = if app.sidebar_visible {
+                    (w as u32 * app.sidebar_percent as u32 / 100) as u16
+                } else {
+                    0
+                };
+                if app.sidebar_visible && m.column.abs_diff(divider_x) <= 1 && m.row >= 1 {
                     app.dragging_divider = true;
-                } else if m.row >= 1 && m.column < divider_x {
+                    app.chat_selection = None;
+                } else if app.sidebar_visible && m.row >= 1 && m.column < divider_x {
                     app.focus = FocusPane::Sidebar;
+                    app.chat_selection = None;
                 } else if m.row >= 1 {
                     app.focus = FocusPane::Chat;
                     app.sidebar_renaming = None;
+                    let rect = app.chat_inner_rect;
+                    if !app.chat_plain_lines.is_empty()
+                        && m.column >= rect.x
+                        && m.column < rect.x + rect.width
+                        && m.row >= rect.y
+                        && m.row < rect.y + rect.height
+                    {
+                        let rel_row = (m.row - rect.y) as usize;
+                        let line_idx = (app.scroll as usize + rel_row).min(app.chat_plain_lines.len() - 1);
+                        app.chat_selection = Some(ChatSelection {
+                            anchor_line: line_idx,
+                            head_line: line_idx,
+                            dragging: true,
+                        });
+                    } else {
+                        app.chat_selection = None;
+                    }
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) if app.dragging_divider => {
@@ -41,12 +87,35 @@ pub fn handle_event(app: &mut App, ev: Event) {
                 let pct = ((m.column as u32 * 100) / w as u32).clamp(15, 55) as u16;
                 app.sidebar_percent = pct;
             }
+            MouseEventKind::Drag(MouseButton::Left)
+                if app.chat_selection.is_some_and(|s| s.dragging) && !app.chat_plain_lines.is_empty() =>
+            {
+                let rect = app.chat_inner_rect;
+                let max_line = app.chat_plain_lines.len() - 1;
+                if m.row <= rect.y {
+                    app.auto_scroll = false;
+                    app.scroll = app.scroll.saturating_sub(2);
+                } else if m.row >= rect.y + rect.height.saturating_sub(1) {
+                    app.auto_scroll = false;
+                    let max_scroll = app.chat_plain_lines.len().saturating_sub(rect.height as usize) as u16;
+                    app.scroll = (app.scroll + 2).min(max_scroll);
+                }
+                let clamped_row = m.row.clamp(rect.y, rect.y + rect.height.saturating_sub(1));
+                let rel_row = (clamped_row - rect.y) as usize;
+                let line_idx = (app.scroll as usize + rel_row).min(max_line);
+                if let Some(sel) = &mut app.chat_selection {
+                    sel.head_line = line_idx;
+                }
+            }
             MouseEventKind::Up(MouseButton::Left) if app.dragging_divider => {
                 app.dragging_divider = false;
                 let pct = app.sidebar_percent;
                 app.config.ui.sidebar_percent = pct;
                 let _ = app.config.save(&app.paths);
                 app.notify(ToastKind::Info, format!("Layout: Kiri {}% │ Kanan {}%", pct, 100 - pct));
+            }
+            MouseEventKind::Up(MouseButton::Left) if app.chat_selection.is_some() => {
+                app.finish_chat_drag_copy();
             }
             _ => {}
         },
@@ -146,11 +215,6 @@ fn handle_key(app: &mut App, key: KeyEvent) {
         Overlay::GitMenu(_) => handle_git_menu_key(app, key),
         Overlay::GitCommit(_) => handle_git_commit_key(app, key),
         Overlay::GitOutput(_) => handle_git_output_key(app, key),
-        Overlay::Help => {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
-                app.overlay = Overlay::None;
-            }
-        }
     }
 }
 
@@ -159,7 +223,11 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
 
-    // Global layout resize shortcuts (work from both Chat and Sidebar)
+    // Global layout resize & sidebar toggle shortcuts
+    if alt && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B')) {
+        app.toggle_sidebar();
+        return;
+    }
     if (alt && matches!(key.code, KeyCode::Char('['))) || (ctrl && key.code == KeyCode::Left) {
         app.resize_sidebar(-5);
         return;
@@ -176,6 +244,14 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
     // Ctrl-B / F2 toggles focus between left Sidebar and right Chat
     if (ctrl && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B'))) || key.code == KeyCode::F(2) {
         app.sidebar_renaming = None;
+        if !app.sidebar_visible {
+            app.sidebar_visible = true;
+            app.config.ui.sidebar_visible = true;
+            let _ = app.config.save(&app.paths);
+            app.refresh_sidebar_sessions();
+            app.focus = FocusPane::Sidebar;
+            return;
+        }
         app.focus = match app.focus {
             FocusPane::Chat => {
                 app.refresh_sidebar_sessions();
@@ -193,6 +269,10 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
                 app.open_palette();
                 return;
             }
+            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                app.copy_last_response();
+                return;
+            }
             KeyCode::Char('t') | KeyCode::Char('T') => {
                 let lvl = app.thinking.cycle_level();
                 app.set_thinking_level(lvl);
@@ -202,7 +282,7 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
                 let expanded = app.thinking.toggle_history();
                 app.notify(
                     ToastKind::Info,
-                    if expanded { "Expanded thinking history" } else { "Collapsed thinking history" },
+                    if expanded { "Detail thinking dibuka" } else { "Detail thinking diringkas" },
                 );
                 return;
             }
@@ -486,6 +566,13 @@ fn handle_settings_key(app: &mut App, key: KeyEvent) {
             }
             return;
         }
+        KeyCode::Char('5') => {
+            if let Overlay::Settings(st) = &mut app.overlay {
+                st.tab = SettingsTab::Guide;
+                st.selected = 0;
+            }
+            return;
+        }
         _ => {}
     }
 
@@ -614,7 +701,7 @@ fn handle_settings_key(app: &mut App, key: KeyEvent) {
             let Overlay::Settings(st) = &mut app.overlay else { return };
             match key.code {
                 KeyCode::Up => st.selected = st.selected.saturating_sub(1),
-                KeyCode::Down => st.selected = (st.selected + 1).min(4),
+                KeyCode::Down => st.selected = (st.selected + 1).min(5),
                 KeyCode::Enter | KeyCode::Char(' ') => {
                     let sel = st.selected;
                     match sel {
@@ -623,7 +710,7 @@ fn handle_settings_key(app: &mut App, key: KeyEvent) {
                             app.config.defaults.theme = next.to_string();
                             app.theme = Theme::by_name(next);
                             let _ = app.config.save(&app.paths);
-                            app.notify(ToastKind::Success, format!("Theme diubah ke {next}"));
+                            app.notify(ToastKind::Success, format!("Tema diubah ke {next}"));
                         }
                         1 => {
                             let on = app.thinking.toggle_visibility();
@@ -635,20 +722,34 @@ fn handle_settings_key(app: &mut App, key: KeyEvent) {
                             );
                         }
                         2 => {
+                            app.toggle_sidebar();
+                        }
+                        3 => {
                             app.config.agent.confirm_shell = !app.config.agent.confirm_shell;
                             let _ = app.config.save(&app.paths);
                         }
-                        3 => {
+                        4 => {
                             app.config.memory.auto_extract = !app.config.memory.auto_extract;
                             let _ = app.config.save(&app.paths);
                         }
-                        4 => {
+                        5 => {
                             app.config.ui.mouse = !app.config.ui.mouse;
                             let _ = app.config.save(&app.paths);
                         }
                         _ => {}
                     }
                 }
+                _ => {}
+            }
+        }
+        SettingsTab::Guide => {
+            let Overlay::Settings(st) = &mut app.overlay else { return };
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => st.guide_scroll = st.guide_scroll.saturating_sub(2),
+                KeyCode::Down | KeyCode::Char('j') => st.guide_scroll = st.guide_scroll.saturating_add(2),
+                KeyCode::PageUp => st.guide_scroll = st.guide_scroll.saturating_sub(10),
+                KeyCode::PageDown => st.guide_scroll = st.guide_scroll.saturating_add(10),
+                KeyCode::Home => st.guide_scroll = 0,
                 _ => {}
             }
         }

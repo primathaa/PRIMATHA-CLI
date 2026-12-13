@@ -8,20 +8,16 @@ Use `--help` (long form) for details on each flag and key bindings.";
 
 pub const AFTER_LONG_HELP: &str = "\
 INSIDE THE TUI
-  Ctrl-P          Command palette (switch model/session, settings, skills, git, …)
-  Enter           Send message            Shift+Enter / Alt+Enter / Ctrl-J   New line
-  @name           Use a skill for this message   (Tab to autocomplete)
-  /command        Slash command (/model, /session, /settings, /skills, /git, /clear, /help, …)
-  Esc             Interrupt streaming / close overlay
-  Ctrl-O          Expand / collapse thinking blocks in the transcript
-  Ctrl-T          Cycle thinking level (low → medium → high)
-  Ctrl-B          Focus left sidebar (switch / new / rename / delete sessions)
-  Alt+[ / Alt+]   Resize left/right split (default 30% / 70%)
-  PgUp/PgDn       Scroll output        Ctrl-C  Interrupt / clear input / quit
+  /settings       Open Settings & full usage Guide (Panduan)
+  /copy [all]     Copy latest AI response or entire chat (sidebar excluded)
+  /sidebar        Show / hide left session sidebar
+  /update         Check & install latest prmth update from GitHub
+  @name           Invoke an installed skill (core UI/UX & engineering craft is built-in)
+  Ctrl-P          Open Command Palette
 
 FILES
   ~/.primatha/config.toml     providers, API keys, defaults, per-model settings
-  ~/.primatha/skills/         installed skills (<name>.md)
+  ~/.primatha/skills/         installed skills (<name>/SKILL.md or <name>.md)
   ~/.primatha/memory.json     builtin memory (supermemory)
   ~/.primatha/sessions/       session snapshots (<uuid>.json)
   ~/.primatha/primatha.db     SQLite: sessions, messages, token usage, skill registry
@@ -31,10 +27,10 @@ ENVIRONMENT
   ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY (or GOOGLE_API_KEY), MISTRAL_API_KEY
 
 EXAMPLES
-  primatha
-  primatha --provider openai --model gpt-5 --thinking high
-  primatha --model anthropic/claude-sonnet-4-5 --session new
-  primatha -p \"explain src/main.rs\"";
+  prmth
+  prmth --provider openai --model gpt-5 --thinking high
+  prmth --update
+  prmth -p \"explain src/main.rs\"";
 
 pub const MODEL_HELP: &str = "\
 Model to use for this run. Accepts a bare model id (resolved against --provider or the

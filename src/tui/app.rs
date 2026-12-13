@@ -24,6 +24,7 @@ use crate::tui::theme::Theme;
 use crate::tui::ui::palette::{PaletteAction, PaletteState};
 use crate::tui::ui::settings::{SettingsEditMode, SettingsState, SettingsTab};
 use crate::tui::ui::widgets::{Toast, ToastKind};
+use crate::updater::{self, UpdateInfo};
 
 /// Display items in the transcript pane.
 #[derive(Debug, Clone)]
@@ -51,6 +52,26 @@ pub enum BgEvent {
     CommitMessageGenerated(Result<String, String>),
     MemoryExtracted { count: usize, summarized: bool },
     SessionSummarized(String),
+    UpdateChecked(Option<UpdateInfo>),
+    UpdateFinished(Result<String, String>),
+}
+
+/// Mouse line-range selection strictly inside the Chat pane (never touches Sidebar).
+#[derive(Debug, Clone, Copy)]
+pub struct ChatSelection {
+    pub anchor_line: usize,
+    pub head_line: usize,
+    pub dragging: bool,
+}
+
+impl ChatSelection {
+    pub fn range(self) -> (usize, usize) {
+        if self.anchor_line <= self.head_line {
+            (self.anchor_line, self.head_line)
+        } else {
+            (self.head_line, self.anchor_line)
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -191,7 +212,6 @@ pub enum Overlay {
     GitMenu(GitMenuState),
     GitCommit(GitCommitState),
     GitOutput(GitOutputState),
-    Help,
 }
 
 /// Active autocomplete candidate for `@skill` or `/command`.
@@ -223,11 +243,21 @@ pub struct App {
     // Split layout (default 30% left sidebar / 70% right chat) & sidebar session controls
     pub focus: FocusPane,
     pub sidebar_percent: u16,
+    pub sidebar_visible: bool,
     pub sidebar_sessions: Vec<SessionMeta>,
     pub sidebar_selected: usize,
     pub sidebar_renaming: Option<(String, String)>,
     pub last_area_width: u16,
     pub dragging_divider: bool,
+
+    // In-pane chat selection (copies strictly chat lines, never sidebar!)
+    pub chat_inner_rect: ratatui::layout::Rect,
+    pub chat_plain_lines: Vec<String>,
+    pub chat_selection: Option<ChatSelection>,
+
+    // GitHub update notifier & `/update` state
+    pub update_available: Option<UpdateInfo>,
+    pub updating: bool,
 
     // Input editor state
     pub input: String,
@@ -297,6 +327,7 @@ impl App {
         let (agent_tx, agent_rx) = mpsc::unbounded_channel();
         let (bg_tx, bg_rx) = mpsc::unbounded_channel();
         let sidebar_percent = config.ui.sidebar_percent.clamp(15, 55);
+        let sidebar_visible = config.ui.sidebar_visible;
 
         let mut app = Self {
             paths,
@@ -315,11 +346,17 @@ impl App {
             auto_scroll: true,
             focus: FocusPane::Chat,
             sidebar_percent,
+            sidebar_visible,
             sidebar_sessions: Vec::new(),
             sidebar_selected: 0,
             sidebar_renaming: None,
             last_area_width: 120,
             dragging_divider: false,
+            chat_inner_rect: ratatui::layout::Rect::default(),
+            chat_plain_lines: Vec::new(),
+            chat_selection: None,
+            update_available: None,
+            updating: false,
             input: String::new(),
             cursor: 0,
             completion_selected: 0,
@@ -348,8 +385,11 @@ impl App {
         } else if let Some(w) = cfg_warn {
             app.notify(ToastKind::Warning, w);
         } else if first_run {
-            app.notify(ToastKind::Info, "Initialized ~/.primatha/ — press Ctrl-P → Open Settings to add API keys");
+            app.notify(ToastKind::Info, "Siap digunakan — buka /settings untuk mengisi API key & membaca Panduan");
         }
+
+        // Background GitHub version check (non-blocking; skipped during unit tests unless runtime is active)
+        app.spawn_update_check();
 
         Ok(app)
     }
@@ -386,6 +426,124 @@ impl App {
             self.config.ui.sidebar_percent = clamped;
             let _ = self.config.save(&self.paths);
             self.notify(ToastKind::Info, format!("Layout: Kiri {}% │ Kanan {}%", clamped, 100 - clamped));
+        }
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar_visible = !self.sidebar_visible;
+        if !self.sidebar_visible {
+            self.focus = FocusPane::Chat;
+            self.sidebar_renaming = None;
+        }
+        self.config.ui.sidebar_visible = self.sidebar_visible;
+        let _ = self.config.save(&self.paths);
+        self.notify(
+            ToastKind::Info,
+            if self.sidebar_visible { "Panel sesi ditampilkan" } else { "Panel sesi disembunyikan (chat full layar)" },
+        );
+    }
+
+    pub fn spawn_update_check(&self) {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let bg = self.bg_tx.clone();
+            handle.spawn(async move {
+                if let Ok(info) = updater::check_for_update().await {
+                    let _ = bg.send(BgEvent::UpdateChecked(info));
+                }
+            });
+        }
+    }
+
+    pub fn trigger_self_update(&mut self) {
+        if self.updating {
+            self.notify(ToastKind::Info, "Proses update sedang berjalan…");
+            return;
+        }
+        self.updating = true;
+        self.notify(ToastKind::Info, "Memeriksa & mengunduh update prmth dari GitHub…");
+        let paths = self.paths.clone();
+        let bg = self.bg_tx.clone();
+        tokio::spawn(async move {
+            let res = updater::perform_update(&paths).await.map_err(|e| e.to_string());
+            let _ = bg.send(BgEvent::UpdateFinished(res));
+        });
+    }
+
+    pub fn copy_last_response(&mut self) {
+        let last = if !self.stream_text.trim().is_empty() {
+            Some(self.stream_text.trim().to_string())
+        } else {
+            self.transcript.iter().rev().find_map(|item| match item {
+                TranscriptItem::Assistant { text, .. } if !text.trim().is_empty() => Some(text.trim().to_string()),
+                _ => None,
+            })
+        };
+        match last {
+            Some(text) => {
+                crate::clipboard::copy_text(&text);
+                self.notify(ToastKind::Success, "Balasan AI terakhir disalin ke clipboard");
+            }
+            None => self.notify(ToastKind::Warning, "Belum ada balasan AI untuk disalin"),
+        }
+    }
+
+    pub fn copy_all_chat(&mut self) {
+        if self.transcript.is_empty() && self.stream_text.trim().is_empty() {
+            self.notify(ToastKind::Warning, "Belum ada isi percakapan untuk disalin");
+            return;
+        }
+        let mut out = String::new();
+        for item in &self.transcript {
+            match item {
+                TranscriptItem::User { text, .. } => {
+                    if !out.is_empty() {
+                        out.push_str("\n\n");
+                    }
+                    out.push_str("You:\n");
+                    out.push_str(text.trim());
+                }
+                TranscriptItem::Assistant { text, .. } if !text.trim().is_empty() => {
+                    if !out.is_empty() {
+                        out.push_str("\n\n");
+                    }
+                    out.push_str("Primatha:\n");
+                    out.push_str(text.trim());
+                }
+                TranscriptItem::Badge { kind, summary, .. } => {
+                    if !out.is_empty() {
+                        out.push('\n');
+                    }
+                    out.push_str(&format!("[{}] {}", kind.label(), summary));
+                }
+                _ => {}
+            }
+        }
+        if !self.stream_text.trim().is_empty() {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str("Primatha:\n");
+            out.push_str(self.stream_text.trim());
+        }
+        crate::clipboard::copy_text(&out);
+        self.notify(ToastKind::Success, "Seluruh percakapan disalin ke clipboard (tanpa sidebar)");
+    }
+
+    pub fn finish_chat_drag_copy(&mut self) {
+        let Some(sel) = self.chat_selection.take() else {
+            return;
+        };
+        let (start, end) = sel.range();
+        if self.chat_plain_lines.is_empty() || start >= self.chat_plain_lines.len() {
+            return;
+        }
+        let end = end.min(self.chat_plain_lines.len() - 1);
+        // Only copy if user actually dragged across lines (or non-empty line clicked+dragged)
+        let slice = &self.chat_plain_lines[start..=end];
+        let joined = slice.join("\n").trim().to_string();
+        if !joined.is_empty() && start < end {
+            crate::clipboard::copy_text(&joined);
+            self.notify(ToastKind::Success, format!("{} baris chat disalin ke clipboard", end - start + 1));
         }
     }
 
@@ -530,20 +688,23 @@ impl App {
         {
             let p = prefix.to_ascii_lowercase();
             let cmds = [
-                ("/model", "Switch provider, model & thinking level"),
+                ("/model", "Pilih provider, model & level thinking"),
                 ("/add-api", "Tambah Custom API (form lengkap)"),
                 ("/session", "Ganti / tambah / rename / hapus sesi"),
                 ("/new", "Buat sesi baru"),
                 ("/rename", "Ubah nama sesi aktif (/rename <nama>)"),
-                ("/settings", "Open Settings (API Keys, Memory, Integrations, Theme)"),
-                ("/connect", "Connect GitHub, Linear, or Notion"),
-                ("/thinking", "Toggle thinking visibility (or pass low|medium|high)"),
-                ("/add-skill", "Install a skill from a GitHub or Markdown URL"),
-                ("/skills", "Manage installed @skills"),
-                ("/git", "Git menu (status, diff, AI commit, log)"),
-                ("/clear", "Clear current session context"),
-                ("/help", "Show keyboard shortcuts"),
-                ("/quit", "Exit Primatha"),
+                ("/copy", "Salin balasan AI (/copy atau /copy all untuk semua chat)"),
+                ("/sidebar", "Tampilkan / sembunyikan panel sesi kiri"),
+                ("/update", "Cek & install versi terbaru prmth dari GitHub"),
+                ("/settings", "Buka Pengaturan & Panduan"),
+                ("/guide", "Buka menu Panduan tata cara pemakaian"),
+                ("/connect", "Hubungkan GitHub, Linear, atau Notion"),
+                ("/thinking", "Ubah visibilitas / level thinking (low|medium|high)"),
+                ("/add-skill", "Tambah skill dari URL GitHub / Markdown"),
+                ("/skills", "Kelola daftar @skills"),
+                ("/git", "Menu Git (status, diff, AI commit, log)"),
+                ("/clear", "Bersihkan pesan di sesi aktif"),
+                ("/quit", "Keluar dari Primatha"),
             ];
             return cmds
                 .into_iter()
@@ -614,7 +775,17 @@ impl App {
                     self.rename_session_by_id(&id, arg);
                 }
             }
+            "/copy" => {
+                if arg.eq_ignore_ascii_case("all") || arg.eq_ignore_ascii_case("semua") {
+                    self.copy_all_chat();
+                } else {
+                    self.copy_last_response();
+                }
+            }
+            "/sidebar" => self.toggle_sidebar(),
+            "/update" => self.trigger_self_update(),
             "/settings" => self.execute_palette_action(PaletteAction::OpenSettings),
+            "/guide" | "/panduan" | "/help" => self.execute_palette_action(PaletteAction::ShowHelp),
             "/connect" | "/integrations" => self.execute_palette_action(PaletteAction::ConnectIntegration),
             "/thinking" => {
                 if arg.is_empty() {
@@ -644,9 +815,8 @@ impl App {
                 _ => self.execute_palette_action(PaletteAction::GitMenu),
             },
             "/clear" => self.execute_palette_action(PaletteAction::ClearContext),
-            "/help" => self.overlay = Overlay::Help,
             "/quit" | "/exit" => self.should_quit = true,
-            _ => self.notify(ToastKind::Warning, format!("Unknown command '{cmd}' — try /help or Ctrl-P")),
+            _ => self.notify(ToastKind::Warning, format!("Perintah '{cmd}' tidak dikenal — buka /guide untuk panduan")),
         }
     }
 
@@ -948,6 +1118,42 @@ impl App {
                 }
                 self.notify(ToastKind::Info, "Session exceeded 200k tokens — context auto-summarized");
             }
+            BgEvent::UpdateChecked(maybe_info) => {
+                if let Some(info) = maybe_info {
+                    let ver = info.latest_version.clone();
+                    self.update_available = Some(info);
+                    self.notify(
+                        ToastKind::Info,
+                        format!("Update v{ver} tersedia di GitHub! Ketik /update untuk memperbarui"),
+                    );
+                    self.transcript.push(TranscriptItem::Notice {
+                        text: format!(
+                            "Pembaruan prmth v{ver} tersedia di GitHub (versi kamu saat ini v{}). Ketik /update kapan saja untuk memperbarui.",
+                            updater::CURRENT_VERSION
+                        ),
+                        is_error: false,
+                    });
+                }
+            }
+            BgEvent::UpdateFinished(res) => {
+                self.updating = false;
+                match res {
+                    Ok(msg) => {
+                        self.update_available = None;
+                        self.notify(ToastKind::Success, msg.clone());
+                        self.transcript.push(TranscriptItem::Notice { text: msg, is_error: false });
+                        self.auto_scroll = true;
+                    }
+                    Err(e) => {
+                        self.notify(ToastKind::Error, format!("Update gagal: {e}"));
+                        self.transcript.push(TranscriptItem::Notice {
+                            text: format!("Update gagal: {e}"),
+                            is_error: true,
+                        });
+                        self.auto_scroll = true;
+                    }
+                }
+            }
         }
     }
 
@@ -1000,9 +1206,15 @@ impl App {
                 }
             }
             PaletteAction::RenameSession => {
+                if !self.sidebar_visible {
+                    self.sidebar_visible = true;
+                }
                 self.focus = FocusPane::Sidebar;
                 self.sidebar_renaming = Some((self.session.meta.id.clone(), self.session.meta.title.clone()));
             }
+            PaletteAction::CopyLastResponse => self.copy_last_response(),
+            PaletteAction::CopyAllChat => self.copy_all_chat(),
+            PaletteAction::ToggleSidebar => self.toggle_sidebar(),
             PaletteAction::OpenSettings => {
                 self.overlay = Overlay::Settings(SettingsState::default());
             }
@@ -1037,6 +1249,9 @@ impl App {
             PaletteAction::GitMenu => {
                 self.overlay = Overlay::GitMenu(GitMenuState { selected: 0 });
             }
+            PaletteAction::CheckUpdate => {
+                self.trigger_self_update();
+            }
             PaletteAction::ClearContext => {
                 if let Err(e) = self.session.clear_context() {
                     self.notify(ToastKind::Error, format!("Clear failed: {e}"));
@@ -1047,7 +1262,9 @@ impl App {
                 }
             }
             PaletteAction::ShowHelp => {
-                self.overlay = Overlay::Help;
+                let mut st = SettingsState::default();
+                st.tab = SettingsTab::Guide;
+                self.overlay = Overlay::Settings(st);
             }
         }
     }

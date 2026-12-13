@@ -50,6 +50,10 @@ pub struct Args {
     /// List saved sessions and exit.
     #[arg(long)]
     pub list_sessions: bool,
+
+    /// Check GitHub for a newer version of prmth and install it.
+    #[arg(long)]
+    pub update: bool,
 }
 
 fn parse_thinking(s: &str) -> Result<ThinkingLevel, String> {

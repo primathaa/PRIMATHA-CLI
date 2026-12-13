@@ -1,10 +1,12 @@
 mod agent;
 mod cli;
+mod clipboard;
 mod config;
 mod git;
 mod integrations;
 mod session;
 mod tui;
+mod updater;
 mod util;
 
 use std::io::Write;
@@ -29,6 +31,13 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let paths = Paths::discover()?;
     paths.ensure()?;
+
+    if args.update {
+        println!("◆ Memeriksa pembaruan prmth di GitHub…");
+        let msg = updater::perform_update(&paths).await?;
+        println!("{msg}");
+        return Ok(());
+    }
 
     if args.list_sessions {
         let store = Store::open(&paths.db_file())?;

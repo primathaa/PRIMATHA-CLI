@@ -42,10 +42,11 @@ primatha
 
 ## Fitur Utama
 
-- **Layout 2-Panel Resizable (Default Kiri 30% │ Kanan 70%)**: Panel kiri menampilkan info sesi (nama, token context `200k`, tanggal dibuat, terakhir diperbarui) & daftar sesi; panel kanan menampilkan chat dengan bubble full-width berbeda antara User & AI. Bisa di-resize langsung lewat drag mouse atau `Alt+[` / `Alt+]`.
-- **Manajemen Sesi Lengkap**: Ganti, tambah (`n`), ubah nama (`r` / `/rename`), dan hapus (`d`) sesi dari panel kiri (`Ctrl-B`) atau `Ctrl-P → Switch Session`.
-- **Ctrl-P Command Palette**: Pencarian fuzzy untuk `Switch Model`, `Add Custom API`, `Switch Session`, `Open Settings`, `Connect Integration`, `Hide/Show Thinking`, `Add Skill`, `Skills`, `Git`, dan `Clear Context`.
-- **Multi-Provider & Form Custom API**: OpenAI, Anthropic, Google Gemini, Mistral, Ollama, plus form penuh **Tambah Custom API** (`/add-api`) untuk endpoint OpenAI-compatible lengkap dengan **Test API** & deteksi model otomatis.
-- **Thinking Level & Visibilitas**: `low` (8k) / `medium` (32k) / `high` (64k + extended reasoning). Tampil secara default, bisa dimatikan di **Settings → Theme → Tampilkan AI Thinking**.
+- **Built-in Craft, Anti-"AI Slop" UI/UX & Engineering Brain**: Intisari `ui-ux-pro-max`, `design-system` (3-layer tokens), `ui-styling`, dan disiplin arsitektur `mattpocock/skills` tertanam langsung di inti sistem `prmth` (aktif otomatis di setiap sesi tanpa perlu `@`), ditambah 88 bundled skills siap panggil.
+- **Tampilan Minimalis 2-Panel (Default Kiri 30% │ Kanan 70%)**: Antarmuka bersih tanpa teks panduan shortcut yang menumpuk (seluruh tata cara pemakaian tersusun rapi di **Pengaturan → Tab 5 Panduan**). Lebar panel bisa digeser lewat drag mouse atau disembunyikan penuh lewat `/sidebar`.
+- **Copy Chat Presisi Tanpa Ikut Panel Sesi**: Drag mouse langsung di ruang chat untuk otomatis menyalin teks chat saja ke clipboard, atau gunakan `/copy` (balasan terakhir) dan `/copy all` (seluruh percakapan).
+- **Auto-Notifikasi Update & `/update`**: Memberi tahu otomatis ketika rilis baru tersedia di GitHub; cukup ketik `/update` (atau `prmth --update`) untuk memperbarui aplikasi.
+- **Manajemen Sesi Lengkap**: Ganti, tambah (`n`), ubah nama (`r` / `/rename`), dan hapus (`d`) sesi langsung dari panel kiri atau menu sesi.
+- **Multi-Provider & Form Custom API**: OpenAI, Anthropic, Google Gemini, Mistral, Ollama, plus form lengkap **Tambah Custom API** (`/add-api`) dengan **Test API** & auto-detect model.
+- **Thinking Level & Visibilitas**: `low` (8k) / `medium` (32k) / `high` (64k + extended reasoning). Tampil secara default dan dapat dimatikan di **Pengaturan → Tampilan**.
 - **Agentic Tools & Keamanan**: `read_file`, `write_file`, `apply_patch`, `list_files`, `run_shell` (konfirmasi `Y/N`), `git_status`, `git_diff`, `git_commit`, dan integrasi GitHub / Linear / Notion.
-- **Skill System & Builtin Supermemory**: Bundled 57 skill siap pakai via `@nama_skill` (termasuk `@primatha`, `@ui-ux-pro-max`, `@gsap-*`, `@design-system`, `@slides`, dll.) + memori persisten bawaan di `~/.primatha/memory.json`.
