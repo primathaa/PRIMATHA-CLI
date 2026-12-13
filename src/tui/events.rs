@@ -339,14 +339,6 @@ fn handle_normal_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => {
             if shift || alt {
                 app.insert_char('\n');
-            } else if !completions.is_empty() && app.input.trim().starts_with('/') && !app.input.contains(' ') {
-                // If user typed partial slash command like `/set`, complete & submit cleanly if exact else complete.
-                let exact = completions.iter().any(|c| c.insert.trim() == app.input.trim());
-                if exact {
-                    app.submit_input();
-                } else {
-                    app.apply_completion();
-                }
             } else {
                 app.submit_input();
             }

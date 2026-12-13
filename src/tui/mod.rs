@@ -224,6 +224,16 @@ mod tests {
         assert!(!joined_chat.contains("Dibuat"));
         assert!(!joined_chat.contains("Sprint Rust"));
 
+        // Verify Unix folder paths starting with `/` are NOT hijacked as slash commands!
+        assert!(!App::is_slash_command("/home/primatha/youragen"));
+        assert!(!App::is_slash_command("/home/primatha/youragen tolong cek foldernya"));
+        assert!(!App::is_slash_command("/tmp"));
+        assert!(!App::is_slash_command("/etc/nginx/nginx.conf"));
+        assert!(App::is_slash_command("/settings"));
+        assert!(App::is_slash_command("/update"));
+        assert!(App::is_slash_command("/copy all"));
+        assert!(App::is_slash_command("/rename Projek Baru"));
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

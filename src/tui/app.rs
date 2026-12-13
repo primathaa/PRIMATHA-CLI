@@ -685,6 +685,8 @@ impl App {
 
         if token_start == 0
             && let Some(prefix) = token.strip_prefix('/')
+            && !prefix.contains('/')
+            && !prefix.contains('.')
         {
             let p = prefix.to_ascii_lowercase();
             let cmds = [
@@ -735,9 +737,46 @@ impl App {
 
     // ---- Submitting input & slash commands ----
 
+    /// True ONLY when `text` starts with a real registered Primatha slash command
+    /// (never matches filesystem paths like `/home/primatha/youragen`, `/tmp`, or URL routes `/api/v1`).
+    pub fn is_slash_command(text: &str) -> bool {
+        let first = text.split_whitespace().next().unwrap_or("");
+        let Some(name) = first.strip_prefix('/') else {
+            return false;
+        };
+        if name.is_empty() || name.contains('/') || name.contains('.') || name.contains('\\') {
+            return false;
+        }
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "model"
+                | "add-api"
+                | "session"
+                | "sessions"
+                | "new"
+                | "rename"
+                | "copy"
+                | "sidebar"
+                | "update"
+                | "settings"
+                | "guide"
+                | "panduan"
+                | "help"
+                | "connect"
+                | "integrations"
+                | "thinking"
+                | "add-skill"
+                | "skills"
+                | "git"
+                | "clear"
+                | "quit"
+                | "exit"
+        )
+    }
+
     pub fn submit_input(&mut self) {
         if self.streaming {
-            self.notify(ToastKind::Info, "Wait for current response or press Esc to interrupt");
+            self.notify(ToastKind::Info, "Tunggu respons selesai atau tekan Esc untuk menghentikan");
             return;
         }
         let text = self.input.trim().to_string();
@@ -748,7 +787,7 @@ impl App {
         self.cursor = 0;
         self.completion_selected = 0;
 
-        if text.starts_with('/') {
+        if Self::is_slash_command(&text) {
             self.handle_slash_command(&text);
             return;
         }
